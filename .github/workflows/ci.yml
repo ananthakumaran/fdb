@@ -1,8 +1,16 @@
+name: "PR checks"
+
 env:
   FDB_VERSION: "7.1.5"
 on:
-  - push
-  - pull_request
+  push:
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      debug_enabled:
+        type: boolean
+        description: "Run the build with tmate debugging enabled (https://github.com/marketplace/actions/debugging-with-tmate)"
+        required: false
 jobs:
   linux:
     runs-on: ubuntu-latest
@@ -11,29 +19,27 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - elixir: 1.9.4
-            otp: 22.3
-          - elixir: 1.10.4
-            otp: 22.3
-          - elixir: 1.11.4
-            otp: 23.3
-          - elixir: 1.12.3
-            otp: 24.1
+          - elixir: 1.18.4
+            otp: 28.0.2
             bindings_test: true
-          - elixir: 1.13.0
-            otp: 24.1
+            check_warnings: true
+            check_format: true
+            dialyzer: true
+          - elixir: 1.18.4
+            otp: 27.3.4.2
+            bindings_test: true
             check_warnings: true
             check_format: true
             dialyzer: true
     steps:
-      - uses: actions/checkout@v2
+      - uses: actions/checkout@v4
       - uses: erlef/setup-beam@v1
         with:
           otp-version: ${{matrix.otp}}
           elixir-version: ${{matrix.elixir}}
       - name: Install
         run: |
-          sudo apt-get install -y build-essential python-dev python3-pip
+          sudo apt-get install -y build-essential python-dev-is-python3 python3-pip
           wget "https://github.com/apple/foundationdb/releases/download/${{ env.FDB_VERSION }}/foundationdb-clients_${{ env.FDB_VERSION }}-1_amd64.deb"
           sudo dpkg -i "foundationdb-clients_${{ env.FDB_VERSION }}-1_amd64.deb"
           wget "https://github.com/apple/foundationdb/releases/download/${{ env.FDB_VERSION }}/foundationdb-server_${{ env.FDB_VERSION }}-1_amd64.deb"
@@ -57,7 +63,7 @@ jobs:
           pip3 show foundationdb
           ./test/loop.sh
       - name: Restore PLT cache
-        uses: actions/cache@v2
+        uses: actions/cache@v4
         if: ${{ matrix.dialyzer }}
         id: plt_cache
         with:
@@ -74,6 +80,13 @@ jobs:
       - name: Run dialyzer
         if: ${{ matrix.dialyzer }}
         run: mix dialyzer
+
+      - name: Setup debugging session
+        if: ${{ failure() && github.event_name == 'workflow_dispatch' && inputs.debug_enabled  }}
+        uses: mxschmitt/action-tmate@v3
+        timeout-minutes: 15
+        with:
+          limit-access-to-actor: true
   mac:
     runs-on: macos-latest
     name: OS MacOS
@@ -87,5 +100,12 @@ jobs:
           sudo installer  -allowUntrusted -verboseR -pkg "FoundationDB-${{ env.FDB_VERSION }}.pkg" -target /
           mix local.rebar --force
           mix local.hex --force
-      - run: mix deps.get
+      - run: mix deps.get && mix compile
       - run: mix test --trace --include integration
+
+      - name: Setup debugging session
+        if: ${{ failure() && github.event_name == 'workflow_dispatch' && inputs.debug_enabled  }}
+        uses: mxschmitt/action-tmate@v3
+        timeout-minutes: 15
+        with:
+          limit-access-to-actor: true

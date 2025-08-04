@@ -109,8 +109,8 @@ defmodule TestUtils do
               :ok
 
             e in [ErlangError] ->
-              unless Map.has_key?(e, :original) do
-                reraise e, System.stacktrace()
+              if !Map.has_key?(e, :original) do
+                reraise e, __STACKTRACE__
               end
 
               :ok
